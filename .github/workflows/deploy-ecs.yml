@@ -1,0 +1,69 @@
+# Reusable: deploy an already-built image (by digest) to an ECS service.
+# The ECS circuit breaker rolls back automatically if new tasks never get healthy.
+name: deploy-ecs
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: true
+      image:
+        description: repo@sha256:digest from service-ci
+        type: string
+        required: true
+      task-family:
+        type: string
+        required: true
+      container-name:
+        type: string
+        required: true
+      service:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Production requires a reviewer: configured on the GitHub environment.
+    environment: ${{ inputs.environment }}
+    # Never cancel a running deploy; queue the next one instead.
+    concurrency:
+      group: deploy-${{ inputs.service }}-${{ inputs.environment }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'eu-central-1' }}
+      - name: Current task definition (Terraform owns everything except the image)
+        env:
+          FAMILY: ${{ inputs.task-family }}
+        run: aws ecs describe-task-definition --task-definition "$FAMILY" --query taskDefinition > taskdef.json
+      - id: render
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: taskdef.json
+          container-name: ${{ inputs.container-name }}
+          image: ${{ inputs.image }}
+          environment-variables: APP_VERSION=${{ github.sha }}
+      - uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.render.outputs.task-definition }}
+          cluster: ${{ vars.ECS_CLUSTER }}
+          service: ${{ inputs.service }}
+          wait-for-service-stability: true
+          wait-for-minutes: 10
+      - name: Summary
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          IMAGE: ${{ inputs.image }}
+          SERVICE: ${{ inputs.service }}
+        run: echo "Deployed \`$IMAGE\` to **$SERVICE** in **$ENVIRONMENT**" >> "$GITHUB_STEP_SUMMARY"

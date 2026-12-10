@@ -1,0 +1,56 @@
+# This is everything a service team writes to get the golden path.
+name: orders-api
+
+on:
+  push:
+    branches: [main]
+    paths: ["services/orders-api/**", ".github/workflows/orders-api.yml"]
+  pull_request:
+    paths: ["services/orders-api/**", ".github/workflows/orders-api.yml"]
+
+# A newer push to the same PR cancels the old run (saves runner minutes).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/service-ci.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      service-dir: services/orders-api
+      image-name: orders-api
+      # Publish only from main, and only once AWS is wired up (repo variable).
+      publish-environment: ${{ github.ref == 'refs/heads/main' && vars.AWS_DEPLOY_ENABLED == 'true' && 'staging' || '' }}
+
+  staging:
+    needs: ci
+    if: needs.ci.outputs.image != ''
+    uses: ./.github/workflows/deploy-ecs.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      environment: staging
+      image: ${{ needs.ci.outputs.image }}
+      task-family: orders-api
+      container-name: orders-api
+      service: orders-api
+
+  production:
+    needs: [ci, staging]
+    uses: ./.github/workflows/deploy-ecs.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      environment: production
+      image: ${{ needs.ci.outputs.image }} # same digest that passed staging
+      task-family: orders-api
+      container-name: orders-api
+      service: orders-api

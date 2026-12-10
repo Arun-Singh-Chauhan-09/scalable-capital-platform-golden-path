@@ -1,0 +1,5 @@
+// The Jenkins equivalent of .github/workflows/orders-api.yml
+@Library('platform') _
+
+serviceCi(serviceDir: 'services/orders-api', imageName: 'orders-api', publishEnv: 'staging',
+          pushRole: 'arn:aws:iam::222222222222:role/jenkins-orders-api-push')

@@ -1,0 +1,10 @@
+# Default rules, plus an allowlist for the fake secrets that test ci-doctor's redaction.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fake secrets used to test redaction (AWS documented example key, dummy tokens)"
+paths = [
+  '''^tests/''',
+  '''^drills/''',
+]

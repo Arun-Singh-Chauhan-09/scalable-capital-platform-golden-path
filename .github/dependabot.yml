@@ -1,0 +1,21 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /services/orders-api
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /services/orders-api
+    schedule:
+      interval: weekly
+  - package-ecosystem: terraform
+    directory: /terraform/examples/orders-api
+    schedule:
+      interval: weekly

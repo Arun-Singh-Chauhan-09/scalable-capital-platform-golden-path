@@ -1,0 +1,16 @@
+{
+  "name": "orders-api",
+  "version": "1.0.0",
+  "description": "Sample service that uses the golden path. No runtime dependencies on purpose.",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test --test-reporter=spec",
+    "lint": "node --check src/server.js && node --check src/app.js"
+  },
+  "license": "MIT"
+}

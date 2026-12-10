@@ -1,0 +1,137 @@
+# Reusable: test, scan and (optionally) publish a Node.js service image.
+# Teams call it; the platform team owns it. Build once, promote the same digest.
+name: service-ci
+
+on:
+  workflow_call:
+    inputs:
+      service-dir:
+        description: Path to the service, e.g. services/orders-api
+        type: string
+        required: true
+      image-name:
+        description: ECR repository name
+        type: string
+        required: true
+      node-version:
+        type: string
+        default: "22"
+      publish-environment:
+        description: GitHub environment whose AWS role pushes the image. Empty = build and scan only.
+        type: string
+        default: ""
+    outputs:
+      image:
+        description: Pushed image as repo@sha256:digest (empty if not published)
+        value: ${{ jobs.publish.outputs.image }}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: ${{ inputs.service-dir }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+          cache-dependency-path: ${{ inputs.service-dir }}/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm test
+      - name: Dependency audit (production deps, high and above)
+        run: npm audit --omit=dev --audit-level=high
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  image:
+    needs: [test, secret-scan]
+    # Native ARM runner: the image runs on Graviton, so build it on ARM (no QEMU, faster, cheaper).
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v3
+      - name: Build (layers cached between runs)
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ inputs.service-dir }}
+          load: true
+          tags: ${{ inputs.image-name }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ inputs.image-name }}
+          cache-to: type=gha,scope=${{ inputs.image-name }},mode=max
+      - name: Scan image (fail on CRITICAL with a fix available)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ inputs.image-name }}:${{ github.sha }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: SBOM (CycloneDX)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ inputs.image-name }}:${{ github.sha }}
+          format: cyclonedx
+          output: sbom.cdx.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom-${{ inputs.image-name }}
+          path: sbom.cdx.json
+          retention-days: 30
+
+  publish:
+    needs: image
+    if: inputs.publish-environment != ''
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    environment: ${{ inputs.publish-environment }}
+    permissions:
+      contents: read
+      id-token: write # OIDC: no AWS keys stored in GitHub
+    outputs:
+      image: ${{ steps.out.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'eu-central-1' }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - uses: docker/setup-buildx-action@v3
+      - id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ inputs.service-dir }}
+          push: true
+          provenance: true
+          tags: ${{ steps.ecr.outputs.registry }}/${{ inputs.image-name }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ inputs.image-name }}
+      - id: out
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          NAME: ${{ inputs.image-name }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: echo "image=${REGISTRY}/${NAME}@${DIGEST}" >> "$GITHUB_OUTPUT"

@@ -1,0 +1,5 @@
+# Platform building blocks need a platform review; services belong to their teams.
+/.github/workflows/service-ci.yml   @Arun-Singh-Chauhan-09
+/.github/workflows/deploy-ecs.yml   @Arun-Singh-Chauhan-09
+/terraform/modules/                 @Arun-Singh-Chauhan-09
+/tools/                             @Arun-Singh-Chauhan-09

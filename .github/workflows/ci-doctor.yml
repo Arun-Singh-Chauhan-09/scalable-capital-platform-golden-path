@@ -1,0 +1,50 @@
+# When a watched workflow fails, explain why on the pull request.
+# Security: workflow_run runs the trusted copy of this file from main and never
+# checks out or executes code from the PR. Untrusted values go through env vars,
+# never straight into a shell command.
+name: ci-doctor
+
+on:
+  workflow_run:
+    workflows: [orders-api, repo-ci]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  explain:
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Fetch the failed jobs' logs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --log-failed > failed.log || true
+      - name: Diagnose (secrets redacted before anything leaves the runner)
+        env:
+          CI_DOCTOR_API_KEY: ${{ secrets.CI_DOCTOR_API_KEY }}
+        run: python -m tools.ci_doctor failed.log > comment.md
+      - name: Post to the PR, or to the run summary
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          printf '\n[Failed run](%s)\n' "$RUN_URL" >> comment.md
+          if [ -n "$PR" ]; then
+            gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file comment.md
+          fi
+          cat comment.md >> "$GITHUB_STEP_SUMMARY"

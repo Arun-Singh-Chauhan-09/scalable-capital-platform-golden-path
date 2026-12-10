@@ -1,0 +1,10 @@
+# Accepted findings, each with a reason. Everything else should be fixed.
+skip-check:
+  # Lambda env vars hold no secrets (secrets come from Secrets Manager), so the
+  # AWS-managed key is enough and avoids a KMS dependency in the invoke path.
+  - CKV_AWS_173
+  # No DLQ for the cleanup Lambda: it is idempotent and runs nightly; a failed run
+  # is retried the next night and shows up as a CloudWatch error.
+  - CKV_AWS_116
+  # Lambda outside a VPC on purpose: it only calls the ECS API.
+  - CKV_AWS_117
