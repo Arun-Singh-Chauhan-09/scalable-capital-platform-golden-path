@@ -4,9 +4,9 @@ name: orders-api
 on:
   push:
     branches: [main]
-    paths: ["services/orders-api/**", ".github/workflows/orders-api.yml"]
+    paths: ["services/orders-api/**", ".github/workflows/orders-api.yml", ".github/workflows/service-ci.yml"]
   pull_request:
-    paths: ["services/orders-api/**", ".github/workflows/orders-api.yml"]
+    paths: ["services/orders-api/**", ".github/workflows/orders-api.yml", ".github/workflows/service-ci.yml"]
 
 # A newer push to the same PR cancels the old run (saves runner minutes).
 concurrency:
